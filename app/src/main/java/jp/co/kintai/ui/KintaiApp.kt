@@ -1,5 +1,6 @@
 package jp.co.kintai.ui
 
+import android.app.TimePickerDialog
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -16,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -32,7 +33,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -153,19 +153,6 @@ fun KintaiApp(viewModel: AttendanceViewModel) {
                 }
             }
         },
-        floatingActionButton = {
-            if (editingDate == null && tab == AppTab.Calendar) {
-                ExtendedFloatingActionButton(
-                    onClick = {
-                        val today = LocalDate.now()
-                        editingDate = today
-                        editingRecord = records.firstOrNull { it.workDate == today.toString() }
-                    },
-                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                    text = { Text("勤務を追加") },
-                )
-            }
-        },
     ) { padding ->
         Box(
             Modifier.fillMaxSize().padding(padding),
@@ -227,12 +214,10 @@ private fun CalendarScreen(
     onEdit: (LocalDate, Attendance?) -> Unit,
 ) {
     var month by remember { mutableStateOf(YearMonth.now()) }
-    var selectedDate by remember { mutableStateOf(LocalDate.now()) }
     val monthRecords = records.filter { it.date.year == month.year && it.date.monthValue == month.monthValue }
     val recordByDate = monthRecords.associateBy { it.date }
     val dates = (1..month.lengthOfMonth()).map(month::atDay)
     val holidays = remember(month) { JapaneseHolidays.holidays(month.year) }
-    val selectedRecord = recordByDate[selectedDate]
 
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -243,17 +228,11 @@ private fun CalendarScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = {
-                month = month.minusMonths(1)
-                selectedDate = month.atDay(1)
-            }) {
+            IconButton(onClick = { month = month.minusMonths(1) }) {
                 Icon(Icons.Default.ChevronLeft, contentDescription = "前月")
             }
             Text("${month.year}年${month.monthValue}月", style = MaterialTheme.typography.titleLarge)
-            IconButton(onClick = {
-                month = month.plusMonths(1)
-                selectedDate = month.atDay(1)
-            }) {
+            IconButton(onClick = { month = month.plusMonths(1) }) {
                 Icon(Icons.Default.ChevronRight, contentDescription = "翌月")
             }
         }
@@ -276,10 +255,20 @@ private fun CalendarScreen(
             Text("土曜", color = Color(0xFF1565C0), style = MaterialTheme.typography.labelMedium)
             Text("日曜・祝日", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
         }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("日付", modifier = Modifier.weight(1.7f), style = MaterialTheme.typography.labelSmall)
+            Text("開始時刻", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+            Text("終了時刻", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+            Text("休憩時間", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+            Spacer(Modifier.weight(0.9f))
+        }
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             items(dates, key = { it.toString() }) { date ->
                 val dateRecord = recordByDate[date]
@@ -290,61 +279,52 @@ private fun CalendarScreen(
                     else -> MaterialTheme.colorScheme.onSurface
                 }
                 Card(
-                    modifier = Modifier.fillMaxWidth().clickable { selectedDate = date },
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (date == selectedDate) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surface
-                        },
-                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 ) {
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        Modifier.fillMaxWidth().padding(start = 8.dp, end = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            val weekday = date.dayOfWeek.getDisplayName(
-                                java.time.format.TextStyle.SHORT,
-                                Locale.JAPAN,
+                        val weekday = date.dayOfWeek.getDisplayName(
+                            java.time.format.TextStyle.SHORT,
+                            Locale.JAPAN,
+                        )
+                        Text(
+                            "${date.monthValue}/${date.dayOfMonth}（$weekday）",
+                            modifier = Modifier.weight(1.7f),
+                            color = dateColor,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                        )
+                        Text(
+                            dateRecord?.time(dateRecord.startMinutes) ?: "—",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                        )
+                        Text(
+                            dateRecord?.time(dateRecord.endMinutes) ?: "—",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                        )
+                        Text(
+                            dateRecord?.let { WorkTime.formatDuration(it.breakMinutes) } ?: "—",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                        )
+                        IconButton(
+                            onClick = { onEdit(date, dateRecord) },
+                            modifier = Modifier.weight(0.9f),
+                        ) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = "${date.toJapaneseDate()}の勤務を編集",
                             )
-                            Text(
-                                "${date.dayOfMonth}日（$weekday）${if (isHoliday) "・祝日" else ""}",
-                                color = dateColor,
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            if (dateRecord != null) {
-                                Text(
-                                    "${dateRecord.time(dateRecord.startMinutes)} 〜 ${dateRecord.time(dateRecord.endMinutes)}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            }
-                        }
-                        if (dateRecord != null) {
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text("勤務あり", color = MaterialTheme.colorScheme.primary)
-                                Text(WorkTime.format(dateRecord.actualMinutes), style = MaterialTheme.typography.labelMedium)
-                            }
-                        } else {
-                            Text("記録なし", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                }
-            }
-        }
-        Card {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                Text(selectedDate.toJapaneseDate(), style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                if (selectedRecord == null) {
-                    Text("勤務記録はありません。")
-                    TextButton(onClick = { onEdit(selectedDate, null) }) { Text("この日の勤務を登録") }
-                } else {
-                    Text("${selectedRecord.time(selectedRecord.startMinutes)} 〜 ${selectedRecord.time(selectedRecord.endMinutes)}")
-                    Text("休憩 ${selectedRecord.breakMinutes}分 ・ 実働 ${WorkTime.format(selectedRecord.actualMinutes)}")
-                    if (selectedRecord.note.isNotBlank()) Text(selectedRecord.note)
-                    TextButton(onClick = { onEdit(selectedDate, selectedRecord) }) { Text("編集") }
                 }
             }
         }
@@ -365,11 +345,25 @@ private fun AttendanceEditor(
     var workDate by remember(record?.workDate, date) { mutableStateOf(record?.date ?: date) }
     var start by remember(record?.id) { mutableStateOf(record?.time(record.startMinutes) ?: "08:00") }
     var end by remember(record?.id) { mutableStateOf(record?.time(record.endMinutes) ?: "17:00") }
-    var breakText by remember(record?.id, defaultBreak) { mutableStateOf((record?.breakMinutes ?: defaultBreak).toString()) }
+    var breakText by remember(record?.id, defaultBreak) {
+        mutableStateOf(WorkTime.formatDuration(record?.breakMinutes ?: defaultBreak))
+    }
     var note by remember(record?.id) { mutableStateOf(record?.note.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    fun pickTime(value: String, onSelected: (String) -> Unit) {
+        val minutes = parseTime(value) ?: 0
+        TimePickerDialog(
+            context,
+            { _, hour, minute -> onSelected("%02d:%02d".format(Locale.ROOT, hour, minute)) },
+            minutes / 60,
+            minutes % 60,
+            true,
+        ).show()
+    }
 
     if (showDatePicker) {
         val pickerState = rememberDatePickerState(
@@ -417,32 +411,36 @@ private fun AttendanceEditor(
         item {
             OutlinedTextField(
                 value = start,
-                onValueChange = { start = it },
+                onValueChange = {},
                 label = { Text("出勤時刻（24時間制）") },
                 placeholder = { Text("08:00") },
-                supportingText = { Text("例：08:00") },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().clickable { pickTime(start) { start = it } },
                 singleLine = true,
+                readOnly = true,
+                trailingIcon = { Icon(Icons.Default.Schedule, contentDescription = "時刻を選択") },
             )
         }
         item {
             OutlinedTextField(
                 value = end,
-                onValueChange = { end = it },
+                onValueChange = {},
                 label = { Text("退勤時刻（24時間制）") },
                 placeholder = { Text("17:00") },
                 supportingText = { Text("日付をまたぐ勤務にも対応します") },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().clickable { pickTime(end) { end = it } },
                 singleLine = true,
+                readOnly = true,
+                trailingIcon = { Icon(Icons.Default.Schedule, contentDescription = "時刻を選択") },
             )
         }
         item {
             OutlinedTextField(
                 value = breakText,
-                onValueChange = { value -> if (value.all(Char::isDigit)) breakText = value },
-                label = { Text("休憩時間（分）") },
+                onValueChange = { breakText = it },
+                label = { Text("休憩時間（HH:MM）") },
+                supportingText = { Text("例：01:00") },
                 modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                 singleLine = true,
             )
         }
@@ -464,11 +462,11 @@ private fun AttendanceEditor(
                     onClick = {
                         val startMinutes = parseTime(start)
                         val endMinutes = parseTime(end)
-                        val restMinutes = breakText.toIntOrNull()
+                        val restMinutes = WorkTime.parseDuration(breakText)
                         error = when {
                             startMinutes == null -> "出勤時刻は00:00〜23:59で入力してください。"
                             endMinutes == null -> "退勤時刻は00:00〜23:59で入力してください。"
-                            restMinutes == null -> "休憩時間を0以上の分数で入力してください。"
+                            restMinutes == null -> "休憩時間をHH:MM形式（例：01:00）で入力してください。"
                             records.any { it.workDate == workDate.toString() && it.id != record?.id } ->
                                 "この日付にはすでに勤務記録があります。"
                             else -> try {
@@ -530,7 +528,7 @@ private fun HistoryScreen(records: List<Attendance>, onEdit: (Attendance) -> Uni
                             Text(WorkTime.format(record.actualMinutes), color = MaterialTheme.colorScheme.primary)
                         }
                         Text("${record.time(record.startMinutes)} 〜 ${record.time(record.endMinutes)}")
-                        Text("休憩 ${record.breakMinutes}分")
+                        Text("休憩 ${WorkTime.formatDuration(record.breakMinutes)}")
                         if (record.note.isNotBlank()) Text(record.note)
                     }
                 }
@@ -618,7 +616,7 @@ private fun SettingsScreen(
     onSaveDefault: (Int) -> Unit,
     onDeleteAll: () -> Unit,
 ) {
-    var breakText by remember(defaultBreak) { mutableStateOf(defaultBreak.toString()) }
+    var breakText by remember(defaultBreak) { mutableStateOf(WorkTime.formatDuration(defaultBreak)) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -641,15 +639,16 @@ private fun SettingsScreen(
         Text("勤務入力の初期値を設定できます。")
         OutlinedTextField(
             value = breakText,
-            onValueChange = { if (it.all(Char::isDigit)) breakText = it },
-            label = { Text("標準休憩時間（分）") },
+            onValueChange = { breakText = it },
+            label = { Text("標準休憩時間（HH:MM）") },
+            supportingText = { Text("例：01:00") },
             modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
         )
         Button(
             onClick = {
-                val value = breakText.toIntOrNull()
-                if (value == null || value < 0) error = "0以上の分数を入力してください。"
+                val value = WorkTime.parseDuration(breakText)
+                if (value == null) error = "標準休憩時間をHH:MM形式（例：01:00）で入力してください。"
                 else {
                     error = null
                     onSaveDefault(value)
@@ -691,7 +690,7 @@ private fun buildCsv(records: List<Attendance>): String {
             record.workDate,
             record.time(record.startMinutes),
             record.time(record.endMinutes),
-            record.breakMinutes.toString(),
+            WorkTime.formatDuration(record.breakMinutes),
             WorkTime.format(record.actualMinutes),
             record.note,
         )
